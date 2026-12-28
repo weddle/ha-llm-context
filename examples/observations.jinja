@@ -1,0 +1,15 @@
+{# Paste into Additional Rich observations. Adjust these IDs for your home. #}
+{% if has_value('zone.home') and is_number(states('zone.home')) %}
+Tracked people in the home zone = {{ states('zone.home') | int }}
+{% endif %}
+{% if has_value('weather.home') %}
+Weather condition = {{ states('weather.home') | to_json }}
+{% set degrees = state_attr('weather.home', 'temperature') %}
+{% set unit = state_attr('weather.home', 'temperature_unit') %}
+{% if is_number(degrees) and unit %}
+Outdoor temperature = {{ degrees | float }} {{ unit | to_json }}
+{% endif %}
+{% endif %}
+{% if has_value('input_boolean.night_mode') %}
+Night mode = {{ states('input_boolean.night_mode') | to_json }}
+{% endif %}

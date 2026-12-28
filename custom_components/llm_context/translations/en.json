@@ -4,10 +4,26 @@
     "step": {
       "user": {
         "title": "Choose what to share with the model",
-        "description": "The rendered text goes to every agent using this API. Templates can read entities even when hidden from Assist. Avoid secrets and frequently changing values. Changes can restart a Realtime conversation.",
-        "data": {"template": "Context template"},
+        "description": "Use only approved facts. Templates can read entities hidden from Assist. Device assignments take priority over agents, then the default. If lists overlap, the least detailed matching profile wins.",
+        "data": {
+          "template": "Stable guidance",
+          "profile": "Default profile",
+          "lean_template": "Lean observations",
+          "rich_template": "Additional Rich observations",
+          "native_agents": "Native · agents",
+          "static_agents": "Static only · agents",
+          "lean_agents": "Lean · agents",
+          "rich_agents": "Rich · agents",
+          "native_devices": "Native · devices",
+          "static_devices": "Static only · devices",
+          "lean_devices": "Lean · devices",
+          "rich_devices": "Rich · devices"
+        },
         "data_description": {
-          "template": "Use HA Jinja with origin_device_name, origin_area_name, origin_floor_name, their corresponding _id variables, request_language and request_user_id. Missing values are none. Only include information the caller may hear."
+          "template": "Existing prompts remain in this field. Keep changing facts in observations. A template that renders empty omits guidance.",
+          "profile": "Native omits both fields. Static only sends guidance. Lean adds observations. Rich adds both observation templates. Observations require a compatible agent.",
+          "lean_template": "Rendered for every Lean or Rich turn. Use origin_area_name, origin_device_name, origin_floor_name, request_agent_id, request_language and HA templates. A template that renders empty omits the clock.",
+          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text."
         }
       }
     }
@@ -16,11 +32,37 @@
     "step": {
       "init": {
         "title": "Edit context for future requests",
-        "description": "Agents receive this text when they request the API. Some agents cache prompts. Changes can restart a Realtime conversation. Templates can read entities hidden from Assist.",
-        "data": {"template": "Context template"},
+        "description": "Use only approved facts. Templates can read entities hidden from Assist. Device assignments take priority over agents, then the default. If lists overlap, the least detailed matching profile wins.",
+        "data": {
+          "template": "Stable guidance",
+          "profile": "Default profile",
+          "lean_template": "Lean observations",
+          "rich_template": "Additional Rich observations",
+          "native_agents": "Native · agents",
+          "static_agents": "Static only · agents",
+          "lean_agents": "Lean · agents",
+          "rich_agents": "Rich · agents",
+          "native_devices": "Native · devices",
+          "static_devices": "Static only · devices",
+          "lean_devices": "Lean · devices",
+          "rich_devices": "Rich · devices"
+        },
         "data_description": {
-          "template": "Use HA Jinja with origin_device_name, origin_area_name, origin_floor_name, their corresponding _id variables, request_language and request_user_id. Missing values are none. Only include information the caller may hear."
+          "template": "Existing prompts remain in this field. Keep changing facts in observations. A template that renders empty omits guidance.",
+          "profile": "Native omits both fields. Static only sends guidance. Lean adds observations. Rich adds both observation templates. Observations require a compatible agent.",
+          "lean_template": "Rendered for every Lean or Rich turn. Use origin_area_name, origin_device_name, origin_floor_name, request_agent_id, request_language and HA templates. A template that renders empty omits the clock.",
+          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text."
         }
+      }
+    }
+  },
+  "selector": {
+    "profile": {
+      "options": {
+        "native": "Native",
+        "static": "Static only",
+        "lean": "Lean",
+        "rich": "Rich"
       }
     }
   }

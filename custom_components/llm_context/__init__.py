@@ -17,6 +17,13 @@ from homeassistant.helpers.template import Template
 DOMAIN = "llm_context"
 NAME = "Context Provider"
 CONF_TEMPLATE = "template"
+CONF_PROFILE = "profile"
+CONF_LEAN = "lean_template"
+CONF_RICH = "rich_template"
+DEFAULT_LEAN = """{% if origin_area_name %}Room = {{ origin_area_name | to_json }}
+{% endif %}Local date and time = {{ now().strftime('%Y-%m-%d %H:%M') }}"""
+MAX_OBSERVATION_CHARS = 4096
+PROFILES = ("native", "static", "lean", "rich")
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +44,7 @@ def _variables(hass: HomeAssistant, ctx: llm.LLMContext) -> dict[str, str | None
         "origin_floor_id": floor_id,
         "origin_floor_name": floor.name if floor else None,
         "request_language": ctx.language,
+        "request_agent_id": ctx.agent_id,
         "request_user_id": ctx.context.user_id if ctx.context else None,
     }
 
@@ -47,25 +55,67 @@ class ContextProvider(llm.API):
 
     entry: ConfigEntry
 
+    def _profile(self, ctx: llm.LLMContext) -> str:
+        """The narrowest scope wins. Within a scope prefer less disclosure."""
+        options = self.entry.options
+        for kind, key in (("devices", ctx.device_id), ("agents", ctx.agent_id)):
+            if key:
+                for profile in PROFILES:
+                    if key in options.get(f"{profile}_{kind}", ()):
+                        return profile
+        return options.get(CONF_PROFILE, "static")
+
+    def _render(self, source: str, ctx: llm.LLMContext) -> str:
+        return Template(source, self.hass).async_render(
+            _variables(self.hass, ctx), parse_result=False, strict=True
+        )
+
     @override
     async def async_get_api_instance(
         self, llm_context: llm.LLMContext
     ) -> llm.APIInstance:
-        """Read options on every request, including after an options change."""
-        try:
-            template = Template(self.entry.options[CONF_TEMPLATE], self.hass)
-            prompt = template.async_render(
-                _variables(self.hass, llm_context), parse_result=False, strict=True
-            )
-        except TemplateError, KeyError, TypeError:
-            # Exception text can contain rendered values or the template itself.
-            _LOGGER.warning(
-                "Could not render Context Provider template, omitting context"
-            )
-            prompt = ""
+        """Only stable guidance goes into the ordinary HA API prompt."""
+        prompt = ""
+        if self._profile(llm_context) in ("static", "lean", "rich"):
+            try:
+                prompt = self._render(self.entry.options[CONF_TEMPLATE], llm_context)
+            except TemplateError, KeyError, TypeError:
+                _LOGGER.warning(
+                    "Could not render Context Provider template, omitting context"
+                )
         return llm.APIInstance(
             api=self, api_prompt=prompt, llm_context=llm_context, tools=[]
         )
+
+    def turn_context_scope(self, ctx: llm.LLMContext) -> tuple[str, bool]:
+        """Identify the configuration without exposing values, even on opt-out."""
+        profile = self._profile(ctx)
+        revision = self.entry.modified_at.isoformat()
+        key = f"{self.entry.entry_id}:{revision}:{profile}"
+        return key, profile in ("lean", "rich")
+
+    async def async_get_turn_context(self, ctx: llm.LLMContext) -> str | None:
+        """Optional consumer hook. None disables it, empty clears old observations."""
+        # A ChatLog can outlive the API's registration, including across reloads.
+        if not any(api is self for api in llm.async_get_apis(self.hass)):
+            return None
+        profile = self._profile(ctx)
+        if profile not in ("lean", "rich"):
+            return None
+        options = self.entry.options
+        sources = [options.get(CONF_LEAN, DEFAULT_LEAN)]
+        if profile == "rich":
+            sources.append(options.get(CONF_RICH, ""))
+        try:
+            parts = (self._render(source, ctx).strip() for source in sources if source)
+            result = "\n".join(part for part in parts if part)
+        except TemplateError, KeyError, TypeError:
+            _LOGGER.warning("Could not render turn observations, omitting context")
+            return ""
+        if len(result) > MAX_OBSERVATION_CHARS:
+            _LOGGER.warning("Turn observations exceeded the limit, omitting context")
+            return ""
+        return result
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

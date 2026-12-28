@@ -46,3 +46,32 @@ async def test_snapshot(hass, configure, satellite, context):
     actual = (await llm.async_get_api(hass, DOMAIN, ctx)).api_prompt
     assert 'home zone = "0"' in actual and 'Weather condition = "sunny"' in actual
     assert 'Outdoor temperature = 0.0 "C"' in actual and 'Night mode = "off"' in actual
+
+
+async def test_rich_observations(hass, configure, satellite, context):
+    entry = await configure("Fixed instructions")
+    show = satellite(entry, "Show", "Kitchen")
+    ctx = context(show.id, "en", "private-user")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "template": "Fixed instructions",
+            "profile": "rich",
+            "rich_template": (EXAMPLES / "observations.jinja").read_text(),
+        },
+    )
+    source = (await llm.async_get_api(hass, DOMAIN, ctx)).api
+    hass.states.async_set("zone.home", "unknown")
+    hass.states.async_set("weather.home", "unavailable")
+    result = await source.async_get_turn_context(ctx)
+    assert "Kitchen" in result and "Local date and time" in result
+    for missing in ("unknown", "unavailable", show.id, "private-user", "Night mode"):
+        assert missing not in result
+    hass.states.async_set("zone.home", "0")
+    hass.states.async_set(
+        "weather.home", "snowy", {"temperature": 0, "temperature_unit": "C"}
+    )
+    hass.states.async_set("input_boolean.night_mode", "off")
+    result = await source.async_get_turn_context(ctx)
+    assert "home zone = 0" in result and 'Weather condition = "snowy"' in result
+    assert 'Outdoor temperature = 0.0 "C"' in result and 'Night mode = "off"' in result

@@ -5,14 +5,23 @@ from typing import Any, override
 
 import probatio
 from homeassistant.core import callback
+from homeassistant.helpers import selector
 from homeassistant.helpers.schema_config_entry_flow import (
     SchemaConfigFlowHandler,
     SchemaFlowFormStep,
     SchemaFlowStep,
 )
-from homeassistant.helpers.selector import TemplateSelector
 
-from . import CONF_TEMPLATE, DOMAIN, NAME
+from . import (
+    CONF_LEAN,
+    CONF_PROFILE,
+    CONF_RICH,
+    CONF_TEMPLATE,
+    DEFAULT_LEAN,
+    DOMAIN,
+    NAME,
+    PROFILES,
+)
 
 DEFAULT_TEMPLATE = """\
 {% if origin_area_name %}
@@ -22,7 +31,32 @@ Request location is {{ origin_area_name | to_json }}{% if origin_floor_name %} o
 
 _FORM = SchemaFlowFormStep(
     probatio.Schema(
-        {probatio.Required(CONF_TEMPLATE, default=DEFAULT_TEMPLATE): TemplateSelector()}
+        {
+            probatio.Required(
+                CONF_TEMPLATE, default=DEFAULT_TEMPLATE
+            ): selector.TemplateSelector(),
+            probatio.Optional(CONF_PROFILE, default="static"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(PROFILES), translation_key="profile"
+                )
+            ),
+            probatio.Optional(
+                CONF_LEAN, default=DEFAULT_LEAN
+            ): selector.TemplateSelector(),
+            probatio.Optional(CONF_RICH): selector.TemplateSelector(),
+            **{
+                probatio.Optional(f"{profile}_agents"): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="conversation", multiple=True)
+                )
+                for profile in PROFILES
+            },
+            **{
+                probatio.Optional(f"{profile}_devices"): selector.DeviceSelector(
+                    selector.DeviceSelectorConfig(multiple=True)
+                )
+                for profile in PROFILES
+            },
+        }
     )
 )
 

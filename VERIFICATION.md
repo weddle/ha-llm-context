@@ -1,4 +1,6 @@
-# What happens when the satellite listens again
+# Upstream baseline when the satellite listens again
+
+These observations cover the original upstream code with the ordinary prompt field. The [feature branch guide](README.md#what-happens-on-a-follow-up) describes the implemented GPT Realtime and official OpenAI paths, including the separate per-turn message.
 
 Checked 28 December 2026. The test target is Core **2026.12.3** and **matt123p/ha-gemini-live v1.0.14** using its GPT Realtime entities. All examples use invented household data and synthetic audio.
 
@@ -24,7 +26,7 @@ A fresh socket can lose the model’s earlier exchange. The HA conversation ID a
 3. In [matt123p’s speech-to-text implementation][stt], the live model receives the audio directly. Each call loads the selected APIs with the current request context. The [session manager][acquire] takes a lock per conversation and compares a [signature of the entire live configuration][signature], including instructions. A single character can change the signature. [The OpenAI adapter][configure] sends the instructions on initial connection.
 4. An interruption handled within one continuous audio stream would stay in the [same receive loop][interrupt]. It would not request another prompt. Stock Core 2026.12.3 fails the integration’s [interruption capability check][compat], so [this mode is disabled][gate] on the tested target. This is distinct from listening again after playback.
 
-## Suggested change for maintainers
+## Original proposal for upstream maintainers
 
 This section describes a possible future change to **matt123p/ha-gemini-live**. The supplied Context Provider makes no changes to it.
 

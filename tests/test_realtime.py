@@ -1,8 +1,9 @@
-"""Exercise the unmodified matt123p bridge with synthetic HA runs and a local socket."""
+"""Exercise the upstream and forked GPT Realtime paths with synthetic HA runs and a local socket."""
 
 import asyncio
 import json
 from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,11 +20,11 @@ from homeassistant.helpers import chat_session
 
 from custom_components.llm_context import DOMAIN, ContextProvider
 
-package = pytest.importorskip(
-    "custom_components.gemini_live",
-    reason="Add the matt123p v1.0.14 checkout root to PYTHONPATH for the bridge tests",
-    exc_type=ModuleNotFoundError,
-)
+if find_spec("custom_components.gemini_live") is None:
+    pytest.skip(
+        "Add ha-gemini-live to PYTHONPATH for adapter tests", allow_module_level=True
+    )
+package = import_module("custom_components.gemini_live")
 stt = import_module(f"{package.__name__}.stt")
 config_flow = import_module(f"{package.__name__}.config_flow")
 const = import_module(f"{package.__name__}.const")
@@ -37,6 +38,7 @@ class Socket:
         self.closed = False
         self.incoming = asyncio.Queue()
         self.updates = []
+        self.items = []
         self.events = []
 
     async def close(self):
@@ -45,14 +47,22 @@ class Socket:
     async def send_json(self, frame):
         kind = frame["type"]
         self.events.append(kind)
+        if kind == "conversation.item.create":
+            self.items.append(frame["item"])
         if kind == "session.update":
             self.updates.append(frame["session"])
-            self.incoming.put_nowait({"type": "session.updated"})
+            self.incoming.put_nowait(
+                {"type": "session.updated", "session": frame["session"]}
+            )
         if kind == "response.create":
             for event in (
                 {
                     "type": "conversation.item.input_audio_transcription.completed",
                     "transcript": "Test request",
+                },
+                {
+                    "type": "response.output_audio_transcript.delta",
+                    "delta": "Synthetic answer",
                 },
                 {"type": "response.output_audio.delta", "delta": "AAAAAA=="},
                 {
@@ -85,6 +95,11 @@ async def voice(hass, monkeypatch):
 
     client = SimpleNamespace(ws_connect=connect)
     monkeypatch.setattr(stt, "async_get_clientsession", lambda _hass: client)
+    monkeypatch.setattr(
+        import_module(f"{package.__name__}.conversation"),
+        "async_get_clientsession",
+        lambda _hass: client,
+    )
     settings = {
         stt.CONF_API_KEY: "offline-test",
         stt.CONF_VOICE: const.OPENAI_DEFAULT_VOICE,
@@ -184,10 +199,18 @@ async def test_voice_session_refresh(hass, configure, controls, voice, satellite
     assert original.events.count("response.create") == 2
     hass.states.async_set("zone.home", "3")
     await voice.speak("first", show.id)
-    assert original.closed and len(voice.sockets) == 2
-    assert "Room=Kitchen count=3" in voice.sockets[-1].updates[0]["instructions"]
+    if hasattr(
+        import_module(f"{package.__name__}.openai").OpenAIRealtimeSession,
+        "async_update_instructions",
+    ):
+        assert not original.closed and len(voice.sockets) == 1
+        assert len(original.updates) == 2
+    else:
+        assert original.closed and len(voice.sockets) == 2
+    assert "Room=Kitchen count=3" in voice.sockets[-1].updates[-1]["instructions"]
+    previous = len(voice.sockets)
     await voice.speak("second", show.id)
-    assert len(voice.sockets) == 3
+    assert len(voice.sockets) == previous + 1
     assert "Room=Kitchen count=3" in voice.sockets[-1].updates[0]["instructions"]
 
 
@@ -258,3 +281,134 @@ async def test_stock_core_uses_separate_stt_turns(voice):
     voice.settings[stt.CONF_SUPPORT_BARGE_IN] = True
     assert not stt.supports_tts_interruption()
     assert not voice.entity._effective_support_barge_in()
+
+
+def _require_fork():
+    if not getattr(stt.GPTRealtimeSTT, "supports_turn_context", False):
+        pytest.skip("Requires the fork's turn-context adapter")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_turn_delivery(hass, configure, controls, voice, satellite, reverse):
+    _require_fork()
+    entry = await configure("Guide")
+    show = satellite(entry, "Show", "Office")
+    dot = satellite(entry, "Dot", "Bedroom")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "template": "Guide",
+            "profile": "native",
+            "rich_devices": [show.id],
+            "lean_template": "{{ origin_area_name }}",
+            "rich_template": "{{ ('value=' ~ states('zone.home')) if has_value('zone.home') else missing.variable }}",
+        },
+    )
+    voice.settings[CONF_LLM_HASS_API] = (
+        [DOMAIN, controls] if reverse else [controls, DOMAIN]
+    )
+    for value in ["0", "2", "unavailable", "3"]:
+        hass.states.async_set("zone.home", value)
+        await voice.speak("same", show.id)
+    [ws] = voice.sockets
+    [first] = ws.updates
+    assert "You MUST use the provided tool" not in first["instructions"]
+    assert "Always call the appropriate tool" not in first["instructions"]
+    assert "always call the intent tools" in first["instructions"]
+    assert "value=" not in str(first)
+    assert [i["role"] for i in ws.items] == ["system"] * 4
+    texts = [i["content"][0]["text"] for i in ws.items]
+    assert texts[0].endswith("Office\nvalue=0")
+    assert texts[1].endswith("Office\nvalue=2")
+    assert "No current observations" in texts[2] and "value=" not in texts[2]
+    assert texts[3].endswith("Office\nvalue=3")
+    assert ws.events.count("response.create") == 4
+    assert all(
+        ws.events[i + 1] == "input_audio_buffer.append"
+        for i, e in enumerate(ws.events)
+        if e == "conversation.item.create"
+    )
+    await voice.speak("same", dot.id)
+    assert ws.closed
+    new = voice.sockets[-1]
+    assert (
+        new.items == []
+        and "You MUST use the provided tool" in new.updates[0]["instructions"]
+    )
+    assert "Guide" not in new.updates[0]["instructions"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await voice.speak("same", dot.id)
+    assert voice.sockets[-1].items == []
+    assert "intent__HassTurnOn" in str(voice.sockets[-1].updates[0]["tools"])
+
+
+async def test_typed_turn_uses_same_source(hass, configure, voice, controls):
+    _require_fork()
+    from homeassistant.components import conversation
+
+    entry = await configure("Stable")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "template": "Stable",
+            "profile": "static",
+            "lean_agents": ["conversation.demo"],
+            "lean_template": "Typed value={{ states('zone.home') }}",
+        },
+    )
+    mod = import_module(f"{package.__name__}.conversation")
+    voice.settings[CONF_LLM_HASS_API] = [controls, DOMAIN]
+    voice.settings[stt.CONF_SYSTEM_INSTRUCTION] = "My own instructions about Gemini."
+    agent = mod.GPTRealtimeConversationAgent(hass, voice.entity.entry)
+    agent.entity_id = "conversation.demo"
+    log = conversation.ChatLog(hass, "typed")
+    for value in ("1", "2"):
+        hass.states.async_set("zone.home", value)
+        text = f"Ask {value} about Gemini"
+        request = conversation.ConversationInput(
+            text=text,
+            context=Context(),
+            conversation_id="typed",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id=agent.entity_id,
+        )
+        log.async_add_user_content(conversation.UserContent(content=text))
+        result = await agent._async_handle_message(request, log)
+        assert result.response.speech["plain"]["speech"] == "Synthetic answer"
+    [ws] = voice.sockets
+    assert len(ws.updates) == 1
+    assert ws.updates[0]["instructions"].startswith("My own instructions about Gemini.")
+    assert [i["role"] for i in ws.items] == ["system", "user"] * 2
+    assert ws.items[0]["content"][0]["text"].endswith("Typed value=1")
+    assert ws.items[2]["content"][0]["text"].endswith("Typed value=2")
+    assert ws.items[3]["content"][0]["text"] == "Ask 2 about Gemini"
+    assert "Typed value" not in str(log.as_dict())
+
+
+async def test_real_agent_selection_and_downgrade(hass, configure, controls, voice):
+    _require_fork()
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await configure("House guide")
+    registered = er.async_get(hass).async_get_or_create(
+        "conversation", stt.DOMAIN, f"{voice.entity.entry.entry_id}_conversation"
+    )
+    voice.settings[CONF_LLM_HASS_API] = [controls, DOMAIN]
+    options = {
+        "template": "House guide",
+        "profile": "native",
+        "lean_agents": [registered.entity_id],
+        "lean_template": "Agent={{ request_agent_id }}",
+    }
+    hass.config_entries.async_update_entry(entry, options=options)
+    await voice.speak("same", None)
+    [ws] = voice.sockets
+    assert registered.entity_id in ws.items[0]["content"][0]["text"]
+    options = {**options, "lean_agents": []}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await voice.speak("same", None)
+    assert ws.closed
+    assert voice.sockets[-1].items == []
+    assert "House guide" not in voice.sockets[-1].updates[0]["instructions"]

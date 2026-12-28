@@ -1,0 +1,7 @@
+# Extra dependencies for the optional offline adapter suites only.
+-r requirements-test.txt
+# ha-gemini-live imports its provider modules when loading the integration.
+h2==4.4.1
+google-genai==3.12.0
+# Pinned by the Core 2026.12.3 OpenAI Conversation manifest.
+openai==3.26.0
