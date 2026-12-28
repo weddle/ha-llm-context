@@ -49,6 +49,10 @@ class Socket:
         self.events.append(kind)
         if kind == "conversation.item.create":
             self.items.append(frame["item"])
+            if "id" in frame["item"]:
+                self.incoming.put_nowait(
+                    {"type": "conversation.item.added", "item": frame["item"]}
+                )
         if kind == "session.update":
             self.updates.append(frame["session"])
             self.incoming.put_nowait(
@@ -412,3 +416,32 @@ async def test_real_agent_selection_and_downgrade(hass, configure, controls, voi
     assert ws.closed
     assert voice.sockets[-1].items == []
     assert "House guide" not in voice.sockets[-1].updates[0]["instructions"]
+
+
+@pytest.mark.parametrize("delivery", ["incremental", "hybrid"])
+async def test_json_turns(hass, configure, controls, voice, delivery):
+    _require_fork()
+    entry = await configure("Stable")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "template": "Stable",
+            "profile": "lean",
+            "delivery": delivery,
+            "lean_template": """{{ {'time':'14:36','temperature':71,'light':states('light.desk')} | to_json }}""",
+        },
+    )
+    voice.settings[CONF_LLM_HASS_API] = [controls, DOMAIN]
+    for state in ("off", "on", "unavailable", "on", "on", "on"):
+        hass.states.async_set("light.desk", state)
+        await voice.speak("shared", None)
+    [ws] = voice.sockets
+    assert len(ws.updates) == 1
+    assert "temperature" not in ws.updates[0]["instructions"].split("Stable")[-1]
+    rows = [json.loads(i["content"][0]["text"].split("\n", 1)[1]) for i in ws.items]
+    assert rows[0]["snapshot"]["light"] == "off"
+    assert rows[1]["delta"] == {"time": "14:36", "light": "on"}
+    assert rows[2]["remove"] == ["light"]
+    assert rows[3]["delta"]["light"] == "on"
+    assert rows[4]["delta"] == {"time": "14:36"}
+    assert ("snapshot" in rows[5]) == (delivery == "hybrid")

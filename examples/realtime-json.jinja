@@ -1,0 +1,9 @@
+{# Return a complete object every turn. Replace the sample entity IDs locally. #}
+{% set t = states('sensor.example_outdoor_temperature') %}
+{% set unit = state_attr('sensor.example_outdoor_temperature', 'unit_of_measurement') %}
+{% set mode = states('input_boolean.example_night_mode') %}
+{{ {
+  'time': now().strftime('%Y-%m-%d %H:%M'),
+  'outdoor': (t ~ ' ' ~ unit) if is_number(t) and unit in ['°C', '°F'] else none,
+  'night_mode': mode if mode in ['on', 'off'] else none
+} | to_json }}

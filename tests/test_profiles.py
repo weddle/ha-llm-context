@@ -113,3 +113,24 @@ async def test_concurrent_observations(hass, configure, context, satellite):
     assert await asyncio.gather(*(read(i) for i in range(100))) == [
         ("Kitchen" if i % 2 else "Study") + f" test{i}" for i in range(100)
     ]
+
+
+@pytest.mark.parametrize(
+    "bad", ['{"x":1,"x":2}', "broken", "[1]", '{"x":{}}', '{"x":NaN}', '{"y":3}']
+)
+async def test_invalid_structured_input(hass, configure, context, bad, caplog):
+    entry = await configure("Stable")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "template": "Stable",
+            "profile": "rich",
+            "delivery": "hybrid",
+            "lean_template": bad,
+            "rich_template": '{"y": "private-value"}',
+        },
+    )
+    ctx = context()
+    source = (await llm.async_get_api(hass, DOMAIN, ctx)).api
+    assert await source.async_get_turn_context(ctx) == ""
+    assert "private-value" not in caplog.text

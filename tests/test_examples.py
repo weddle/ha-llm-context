@@ -75,3 +75,33 @@ async def test_rich_observations(hass, configure, satellite, context):
     result = await source.async_get_turn_context(ctx)
     assert "home zone = 0" in result and 'Weather condition = "snowy"' in result
     assert 'Outdoor temperature = 0.0 "C"' in result and 'Night mode = "off"' in result
+
+
+async def test_json_delivery_flow(hass, configure, context):
+    import json
+
+    entry = await configure("Stable")
+    manager = hass.config_entries.options
+    form = await manager.async_init(entry.entry_id)
+    await manager.async_configure(
+        form["flow_id"],
+        {
+            "template": "Stable",
+            "profile": "rich",
+            "delivery": "hybrid",
+            "lean_template": (EXAMPLES / "realtime-json.jinja").read_text(),
+            "rich_template": '{"extra": false, "counter": 0, "missing":"unknown"}',
+        },
+    )
+    ctx = context()
+    source = (await llm.async_get_api(hass, DOMAIN, ctx)).api
+    assert source.turn_context_delivery(ctx) == "hybrid"
+    data = json.loads(await source.async_get_turn_context(ctx))
+    assert set(data) == {"time", "extra", "counter"}
+    assert data["extra"] is False and data["counter"] == 0
+    hass.states.async_set(
+        "sensor.example_outdoor_temperature", "0", {"unit_of_measurement": "°C"}
+    )
+    hass.states.async_set("input_boolean.example_night_mode", "off")
+    data = json.loads(await source.async_get_turn_context(ctx))
+    assert data["night_mode"] == "off" and data["outdoor"] == "0 °C"

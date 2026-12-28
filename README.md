@@ -36,6 +36,25 @@ For HACS, this repository is a custom repository of type **Integration** at `htt
 
 Native leaves the selected API registered. HA may still add an empty API heading when combining APIs. For an entirely separate setup, give the Dot a different pipeline or agent with only Device control selected.
 
+## GPT Realtime delivery modes
+
+Choose **Realtime observation delivery** in Context Provider. This setting is independent of the sharing profile. Use **Lean**, leave all overrides empty and keep Device control selected for one shared configuration. Keep the current GPT Realtime model. No Core patch is needed.
+
+| Delivery | Input required | Realtime behavior |
+| --- | --- | --- |
+| Full (default) | Existing free-form Lean and Rich templates | Send the full rendered text every turn. |
+| Incremental | Complete flat JSON objects | Start with a snapshot, then send changes, the supplied `time` field and removals. |
+| Hybrid | Same JSON as Incremental | Also send a complete snapshot every five turns, normally turns 1, 6, 11 and so on. |
+
+To try Hybrid, replace the default Lean text with the [shared JSON example](examples/realtime-json.jinja). Adjust the sample entity IDs. Leave Rich blank or supply a second flat object with distinct keys. Each template renders the entire current set every turn. The fork computes differences in memory on each connection. Full remains a useful baseline for short inputs where metadata may cost more than the values saved.
+
+- Use strings, finite numbers and booleans. Zero and false are valid. Omit a key or return null, an empty string, unknown or unavailable to withdraw a value. Decide expiry in the template. There is no automatic sensor TTL. The key `time` is resent whenever supplied, even within the same minute.
+- Invalid JSON, duplicate keys, nested objects, lists, failed rendering and oversize input clear the structured snapshot. The next valid reading starts again in full. An empty snapshot invalidates every field. Never put secrets or untrusted content into these templates.
+- Each delta references the preceding revision. An acknowledged snapshot of `{"time":"14:35","weather":"cloudy","light":"off"}` followed by changed time, unavailable weather and a light turning on yields `{"revision":2,"base":1,"delta":{"time":"14:36","light":"on"},"remove":["weather"]}`.
+- Reconnects, missing item acknowledgment, observed truncation or deletion, failed responses and tool results force a fresh snapshot on the next input. Tool continuations keep the current reading. An accepted command can precede actual hardware confirmation. The socket reader tracks returned item IDs without adding a blocking wait.
+- Acknowledgment confirms receipt only. Silent history eviction and model mistakes remain possible. Hybrid bounds the normal interval between snapshots. Measure answer quality and total tokens before preferring deltas. No live savings have been verified.
+- Use matching builds of both integrations. With multiple active observation sources the fork falls back to complete text. Other consumers of the provider hook receive complete values. Switch delivery back to Full to disable differences.
+
 ## Writing templates
 
 Keep the opening guidance stable for a conversation. Use live functions in the observation fields. The [Rich example](examples/observations.jinja) omits unavailable states, keeps valid zero and off values, and sends no device or user IDs. Its zone count covers tracked people only. A minimal example for **Additional Rich observations** follows.
@@ -66,7 +85,7 @@ An HA conversation may span multiple requests. Each reopening of the satellite m
 | First turn | Send session instructions and tools. Read observations when the first nonempty audio chunk or text is about to go out. | Build HA's opening prompt and tools. Insert this reading before the user input in the outgoing request. |
 | Tool call in that turn | Send the result and continue without another observation. | Reuse the same request-local reading for tool continuations. |
 | Next question, same device, state changed | Reuse the compatible session. Append a fresh system item before input. | Reuse the eligible opening prompt and tools. Insert only the new observation. |
-| Observation error, blank output or more than 4,096 characters | Send a no-current-observations marker so earlier values are historical. | Omit the temporary message. Device control remains available. |
+| Observation error, blank output or more than 4,096 characters | Send a no-current-observations marker or an empty structured snapshot. | Omit the temporary message. Device control remains available. |
 | Profile or origin change | Use a new session for changed sharing scope or caller. | Rebuild the cached prompt and tools. HA retains its ordinary conversation transcript. |
 
 The fork takes the reading after it owns the conversation lock. A listening window that never sends audio creates no observation item. A nonempty buffer of silent PCM still counts as input. Continuous server-side voice activity detection with in-stream interruption is excluded. The [upstream behavior notes](VERIFICATION.md) cover the original 1.0.14 release.

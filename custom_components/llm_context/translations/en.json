@@ -17,13 +17,15 @@
           "native_devices": "Native · devices",
           "static_devices": "Static only · devices",
           "lean_devices": "Lean · devices",
-          "rich_devices": "Rich · devices"
+          "rich_devices": "Rich · devices",
+          "delivery": "Realtime observation delivery"
         },
         "data_description": {
           "template": "Existing prompts remain in this field. Keep changing facts in observations. A template that renders empty omits guidance.",
           "profile": "Native omits both fields. Static only sends guidance. Lean adds observations. Rich adds both observation templates. Observations require a compatible agent.",
           "lean_template": "Rendered for every Lean or Rich turn. Use origin_area_name, origin_device_name, origin_floor_name, request_agent_id, request_language and HA templates. A template that renders empty omits the clock.",
-          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text."
+          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text.",
+          "delivery": "Full accepts ordinary text. Incremental and Hybrid require a flat JSON object in each active observation template. Replace the default Lean text first. Hybrid refreshes every five turns."
         }
       }
     }
@@ -45,13 +47,15 @@
           "native_devices": "Native · devices",
           "static_devices": "Static only · devices",
           "lean_devices": "Lean · devices",
-          "rich_devices": "Rich · devices"
+          "rich_devices": "Rich · devices",
+          "delivery": "Realtime observation delivery"
         },
         "data_description": {
           "template": "Existing prompts remain in this field. Keep changing facts in observations. A template that renders empty omits guidance.",
           "profile": "Native omits both fields. Static only sends guidance. Lean adds observations. Rich adds both observation templates. Observations require a compatible agent.",
           "lean_template": "Rendered for every Lean or Rich turn. Use origin_area_name, origin_device_name, origin_floor_name, request_agent_id, request_language and HA templates. A template that renders empty omits the clock.",
-          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text."
+          "rich_template": "Only for Rich turns. Limit the combined output to 4,096 characters. Do not include secrets or untrusted text.",
+          "delivery": "Full accepts ordinary text. Incremental and Hybrid require a flat JSON object in each active observation template. Replace the default Lean text first. Hybrid refreshes every five turns."
         }
       }
     }
@@ -63,6 +67,13 @@
         "static": "Static only",
         "lean": "Lean",
         "rich": "Rich"
+      }
+    },
+    "delivery": {
+      "options": {
+        "full": "Full",
+        "incremental": "Incremental",
+        "hybrid": "Hybrid"
       }
     }
   }

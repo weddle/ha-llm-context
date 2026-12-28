@@ -13,6 +13,7 @@ from homeassistant.helpers.schema_config_entry_flow import (
 )
 
 from . import (
+    CONF_DELIVERY,
     CONF_LEAN,
     CONF_PROFILE,
     CONF_RICH,
@@ -43,6 +44,12 @@ _FORM = SchemaFlowFormStep(
             probatio.Optional(
                 CONF_LEAN, default=DEFAULT_LEAN
             ): selector.TemplateSelector(),
+            probatio.Optional(CONF_DELIVERY, default="full"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["full", "incremental", "hybrid"],
+                    translation_key="delivery",
+                )
+            ),
             probatio.Optional(CONF_RICH): selector.TemplateSelector(),
             **{
                 probatio.Optional(f"{profile}_agents"): selector.EntitySelector(

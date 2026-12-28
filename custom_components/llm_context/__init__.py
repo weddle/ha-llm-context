@@ -1,6 +1,8 @@
 """Provide a request-scoped prompt through Home Assistant's LLM API."""
 
+import json
 import logging
+import math
 from dataclasses import dataclass
 from typing import override
 
@@ -18,6 +20,7 @@ DOMAIN = "llm_context"
 NAME = "Context Provider"
 CONF_TEMPLATE = "template"
 CONF_PROFILE = "profile"
+CONF_DELIVERY = "delivery"
 CONF_LEAN = "lean_template"
 CONF_RICH = "rich_template"
 DEFAULT_LEAN = """{% if origin_area_name %}Room = {{ origin_area_name | to_json }}
@@ -47,6 +50,44 @@ def _variables(hass: HomeAssistant, ctx: llm.LLMContext) -> dict[str, str | None
         "request_agent_id": ctx.agent_id,
         "request_user_id": ctx.context.user_id if ctx.context else None,
     }
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate fields before JSON decoding silently overwrites them."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError
+    return fields
+
+
+def _snapshot(parts: list[str]) -> str:
+    """Merge complete flat objects. Missing or unavailable fields expire."""
+    fields: dict[str, object] = {}
+    for part in parts:
+        if not part:
+            continue
+        obj = json.loads(part, object_pairs_hook=_unique_fields)
+        if not isinstance(obj, dict) or fields.keys() & obj.keys():
+            raise ValueError
+        for key, value in obj.items():
+            if not key.strip() or isinstance(value, (dict, list)):
+                raise ValueError
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError
+            fields[key] = value
+    return json.dumps(
+        {
+            key: value
+            for key, value in fields.items()
+            if value is not None
+            and not (
+                isinstance(value, str)
+                and value.strip().lower() in ("", "unknown", "unavailable")
+            )
+        },
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
 
 
 @dataclass(kw_only=True, slots=True)
@@ -94,6 +135,10 @@ class ContextProvider(llm.API):
         key = f"{self.entry.entry_id}:{revision}:{profile}"
         return key, profile in ("lean", "rich")
 
+    def turn_context_delivery(self, ctx: llm.LLMContext) -> str:
+        """Suggest a transport mode while always rendering a complete snapshot."""
+        return self.entry.options.get(CONF_DELIVERY, "full")
+
     async def async_get_turn_context(self, ctx: llm.LLMContext) -> str | None:
         """Optional consumer hook. None disables it, empty clears old observations."""
         # A ChatLog can outlive the API's registration, including across reloads.
@@ -107,9 +152,13 @@ class ContextProvider(llm.API):
         if profile == "rich":
             sources.append(options.get(CONF_RICH, ""))
         try:
-            parts = (self._render(source, ctx).strip() for source in sources if source)
+            parts = [self._render(source, ctx).strip() for source in sources if source]
             result = "\n".join(part for part in parts if part)
-        except TemplateError, KeyError, TypeError:
+            if self.turn_context_delivery(ctx) in ("incremental", "hybrid"):
+                if len(result) > MAX_OBSERVATION_CHARS:
+                    raise ValueError
+                result = _snapshot(parts)
+        except TemplateError, KeyError, TypeError, ValueError, RecursionError:
             _LOGGER.warning("Could not render turn observations, omitting context")
             return ""
         if len(result) > MAX_OBSERVATION_CHARS:
