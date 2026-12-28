@@ -1,0 +1,27 @@
+{
+  "title": "Context Provider",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose what to share with the model",
+        "description": "The rendered text goes to every agent using this API. Templates can read entities even when hidden from Assist. Avoid secrets and frequently changing values. Changes can restart a Realtime conversation.",
+        "data": {"template": "Context template"},
+        "data_description": {
+          "template": "Use HA Jinja with origin_device_name, origin_area_name, origin_floor_name, their corresponding _id variables, request_language and request_user_id. Missing values are none. Only include information the caller may hear."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Edit context for future requests",
+        "description": "Agents receive this text when they request the API. Some agents cache prompts. Changes can restart a Realtime conversation. Templates can read entities hidden from Assist.",
+        "data": {"template": "Context template"},
+        "data_description": {
+          "template": "Use HA Jinja with origin_device_name, origin_area_name, origin_floor_name, their corresponding _id variables, request_language and request_user_id. Missing values are none. Only include information the caller may hear."
+        }
+      }
+    }
+  }
+}

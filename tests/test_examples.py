@@ -1,0 +1,48 @@
+"""Exercise the examples against the installed Home Assistant template engine."""
+
+from pathlib import Path
+
+from homeassistant.helpers import llm
+
+from custom_components.llm_context import DOMAIN
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+async def test_routines(hass, configure, satellite, context):
+    entry = await configure((EXAMPLES / "routines.jinja").read_text())
+    show = satellite(entry, "Show", "Kitchen")
+    for device in (show.id, None):
+        api = await llm.async_get_api(hass, DOMAIN, context(device))
+        assert "Tuesday" in api.api_prompt
+        assert ("compost" in api.api_prompt) is bool(device)
+        assert "Local day is" in api.api_prompt
+
+
+async def test_snapshot(hass, configure, satellite, context):
+    entry = await configure((EXAMPLES / "snapshot.jinja").read_text())
+    show = satellite(entry, 'Kitchen "Show"', "Kitchen", "Ground")
+    ctx = context(show.id, "en", "private-user")
+    hass.states.async_set("zone.home", "unknown")
+    hass.states.async_set("weather.home", "unavailable")
+    missing = (await llm.async_get_api(hass, DOMAIN, ctx)).api_prompt
+    assert 'Room = "Kitchen"' in missing and 'Floor = "Ground"' in missing
+    assert 'Speaker = "Kitchen \\"Show\\""' in missing
+    assert show.id not in missing and "private-user" not in missing
+    for unwanted in (
+        "Tracked people",
+        "Weather",
+        "Night mode",
+        "None",
+        "unknown",
+        "unavailable",
+    ):
+        assert unwanted not in missing
+    hass.states.async_set("zone.home", "0")
+    hass.states.async_set(
+        "weather.home", "sunny", {"temperature": 0, "temperature_unit": "C"}
+    )
+    hass.states.async_set("input_boolean.night_mode", "off")
+    actual = (await llm.async_get_api(hass, DOMAIN, ctx)).api_prompt
+    assert 'home zone = "0"' in actual and 'Weather condition = "sunny"' in actual
+    assert 'Outdoor temperature = 0.0 "C"' in actual and 'Night mode = "off"' in actual

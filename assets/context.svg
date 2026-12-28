@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Context Provider</title>
+  <path fill="#075A67" d="M58 16h140a46 46 0 0 1 46 46v102a46 46 0 0 1-46 46H111l-49 31a7 7 0 0 1-11-6v-26a46 46 0 0 1-39-45V62a46 46 0 0 1 46-46Z"/>
+  <path fill="#ECFAF6" d="M50 110a9 9 0 0 1 2-10l69-58a11 11 0 0 1 14 0l69 58a9 9 0 0 1-6 16h-11v50a12 12 0 0 1-12 12H81a12 12 0 0 1-12-12v-50H58a9 9 0 0 1-8-6Z"/>
+  <g stroke="#075A67" stroke-width="14" stroke-linecap="round">
+    <path d="M97 129v8m21-26v44m21-55v57m21-33v16"/>
+  </g>
+  <circle cx="197" cy="56" r="17" fill="#FFBF52"/>
+</svg>

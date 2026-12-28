@@ -1,0 +1,15 @@
+{
+  "domain": "llm_context",
+  "name": "Context Provider",
+  "categories": ["ai_voice.voice_assistants"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["llm"],
+  "documentation": "https://github.com/weddle/ha-llm-context#readme",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/weddle/ha-llm-context/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
